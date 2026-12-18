@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChatBubble settings</title>
+<style>
+  :root {
+    --fg: #f5f5f7; --dim: #9a9aa3; --line: rgba(255,255,255,.08); --accent: #5b8cff;
+    --spring: cubic-bezier(.34, 1.4, .44, 1); --m: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: transparent; overflow: hidden; user-select: none;
+    font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--fg); -webkit-font-smoothing: antialiased; }
+
+  #card {
+    position: absolute; inset: var(--m); border-radius: 30px; overflow: hidden; display: flex; flex-direction: column;
+    background:
+      radial-gradient(120% 50% at 15% 0%, rgba(255,255,255,.09), transparent 60%),
+      linear-gradient(165deg, rgba(40, 42, 52, .95), rgba(18, 19, 25, .97));
+    box-shadow: inset 0 1.5px 0 rgba(255,255,255,.35), inset 0 0 0 1px rgba(255,255,255,.09),
+                0 22px 44px -12px rgba(0,0,0,.6), 0 6px 14px rgba(0,0,0,.28);
+    animation: pop .5s var(--spring);
+  }
+  @keyframes pop { from { transform: scale(.92); opacity: 0; } }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 18px 18px 10px 20px; -webkit-app-region: drag; }
+  header h1 { font-size: 17px; font-weight: 600; flex: 1; }
+  #close { -webkit-app-region: no-drag; width: 28px; height: 28px; border-radius: 50%; border: 0; cursor: pointer;
+           background: rgba(255,255,255,.08); color: var(--fg); font-size: 15px; transition: background .15s; }
+  #close:hover { background: rgba(255,255,255,.16); }
+
+  main { flex: 1; overflow-y: auto; padding: 4px 16px 18px; }
+  main::-webkit-scrollbar { width: 6px; } main::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 3px; }
+
+  /* live preview */
+  #preview { height: 132px; margin: 4px 4px 14px; border-radius: 22px; position: relative; overflow: hidden;
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect width='8' height='8' fill='%23ffffff10'/><rect x='8' y='8' width='8' height='8' fill='%23ffffff10'/></svg>"),
+                radial-gradient(120% 120% at 0% 0%, #2a3a66, #1d1f2a 55%, #3a2140);
+    box-shadow: inset 0 0 0 1px var(--line); }
+  #preview iframe { position: absolute; left: 50%; top: 50%; border: 0; transform: translate(-50%, -50%); pointer-events: none; background: transparent; }
+  #preview .hint { position: absolute; left: 12px; bottom: 8px; font-size: 11px; color: rgba(255,255,255,.55); }
+
+  section { margin: 0 4px 14px; border-radius: 18px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px var(--line); }
+  section h2 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); padding: 12px 14px 4px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 44px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row .label { flex: 1; }
+  .row .label small { display: block; color: var(--dim); font-size: 11.5px; }
+
+  /* segmented control */
+  .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px var(--line); }
+  .seg button { border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 12px; padding: 5px 11px; border-radius: 999px; cursor: pointer; transition: background .2s, color .2s; }
+  .seg button:hover { color: var(--fg); }
+  .seg button.on { background: rgba(255,255,255,.16); color: var(--fg); box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
+
+  /* style swatches */
+  .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 8px 14px 14px; }
+  .sw { border: 0; background: none; cursor: pointer; color: var(--dim); font: inherit; font-size: 11.5px; display: grid; justify-items: center; gap: 6px; }
+  .sw i { width: 52px; height: 52px; border-radius: 13px; display: block; position: relative; transition: transform .35s var(--spring), box-shadow .2s;
+          box-shadow: inset 0 1.5px 0 rgba(255,255,255,.8), inset 0 0 0 1px rgba(255,255,255,.3), 0 4px 10px rgba(0,0,0,.35); }
+  .sw:hover i { transform: scale(1.06); }
+  .sw.on { color: var(--fg); }
+  .sw.on i { box-shadow: inset 0 1.5px 0 rgba(255,255,255,.8), inset 0 0 0 1px rgba(255,255,255,.3), 0 0 0 2px #1b1c22, 0 0 0 4px var(--accent); }
+  .sw[data-v=glass] i   { background: linear-gradient(160deg, rgba(255,255,255,.28), rgba(255,255,255,.06)), rgba(40,44,56,.6); }
+  .sw[data-v=frost] i   { background: linear-gradient(160deg, rgba(255,255,255,.75), rgba(225,232,245,.45)); }
+  .sw[data-v=tint] i    { background: radial-gradient(90% 90% at 30% 20%, color-mix(in srgb, var(--tint) 60%, white), var(--tint)); }
+  .sw[data-v=rainbow] i { background: conic-gradient(#22d3ee, #6366f1, #a855f7, #ec4899, #f59e0b, #10b981, #22d3ee); }
+
+  .colors { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; border: 0; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 0 0 1px rgba(0,0,0,.3); transition: transform .3s var(--spring); }
+  .dot:hover { transform: scale(1.15); }
+  .dot.on { box-shadow: 0 0 0 2px #1b1c22, 0 0 0 4px var(--fg); }
+  input[type=color] { width: 26px; height: 26px; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 50%; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
+  #tintRow.off { display: none; }
+
+  input[type=range] { -webkit-appearance: none; width: 150px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); cursor: pointer; }
+
+  /* switch */
+  .sw-toggle { width: 42px; height: 26px; border-radius: 999px; border: 0; position: relative; cursor: pointer; flex-shrink: 0;
+               background: rgba(255,255,255,.16); transition: background .25s; }
+  .sw-toggle::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+                      box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .35s var(--spring); }
+  .sw-toggle.on { background: #30d158; }
+  .sw-toggle.on::after { transform: translateX(16px); }
+
+  .btn { border: 0; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer; color: var(--fg); background: rgba(255,255,255,.1); }
+  .btn:hover { background: rgba(255,255,255,.18); }
+  .keys { padding: 4px 14px 12px; display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; font-size: 12.5px; }
+  kbd { font: 600 11px "Cascadia Mono", Consolas, monospace; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.1); box-shadow: inset 0 -1px 0 rgba(0,0,0,.3); white-space: nowrap; }
+  .muted { color: var(--dim); }
+</style></head>
+<body>
+<div id="card">
+  <header><h1>ChatBubble</h1><button id="close" title="Close">✕</button></header>
+  <main>
+    <div id="preview"><iframe id="pv" src="bubble.html?preview" width="140" height="140"></iframe><span class="hint">Preview</span></div>
+
+    <section>
+      <h2>Bubble background</h2>
+      <div class="swatches" id="styles">
+        <button class="sw" data-v="glass"><i></i>Clear glass</button>
+        <button class="sw" data-v="frost"><i></i>Frosted</button>
+        <button class="sw" data-v="tint"><i></i>Colour</button>
+        <button class="sw" data-v="rainbow"><i></i>Rainbow</button>
+      </div>
+      <div class="row" id="tintRow">
+        <div class="label">Colour</div>
+        <div class="colors" id="colors">
+          <input type="color" id="custom" title="Custom colour">
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Bubble</h2>
+      <div class="row"><div class="label">Icon<small id="dotInfo">Shows your Dot once you've opened it</small></div>
+        <div class="seg" data-k="icon"><button data-v="dot">Dot</button><button data-v="chat">Chat icon</button></div></div>
+      <div class="row"><div class="label">Shape</div>
+        <div class="seg" data-k="shape"><button data-v="squircle">Rounded square</button><button data-v="circle">Circle</button></div></div>
+      <div class="row"><div class="label">Size <small id="sizeVal"></small></div>
+        <input type="range" id="size" min="52" max="104" step="4"></div>
+      <div class="row"><div class="label">Show bubble on screen<small>Ctrl+Alt+H, or the tray icon, brings it back</small></div>
+        <button class="sw-toggle" data-k="bubbleVisible"></button></div>
+    </section>
+
+    <section>
+      <h2>Chat panel</h2>
+      <div class="row"><div class="label">Glass background<small>See-through panel behind ChatGPT</small></div>
+        <button class="sw-toggle" data-k="glass"></button></div>
+      <div class="row"><div class="label">Your Dot<small id="dotLink" class="muted">Not linked yet: open your Dot in the panel once</small></div>
+        <button class="btn" id="forget">Forget</button></div>
+    </section>
+
+    <section>
+      <h2>System</h2>
+      <div class="row"><div class="label">Start with Windows</div><button class="sw-toggle" data-k="autostart"></button></div>
+    </section>
+
+    <section>
+      <h2>Shortcuts</h2>
+      <div class="keys">
+        <kbd>Ctrl+Alt+G</kbd><span>Show / hide the chat</span>
+        <kbd>Ctrl+Alt+V</kbd><span>Start / end a call</span>
+        <kbd>Ctrl+Alt+A</kbd><span>Ask about the selected text</span>
+        <kbd>Ctrl+Alt+N</kbd><span>New chat</span>
+        <kbd>Ctrl+Alt+H</kbd><span>Hide / show the bubble</span>
+        <kbd>Double-click</kbd><span>Call your Dot</span>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+  const COLORS = ['#5b8cff', '#8b5cf6', '#ec4899', '#ff6b35', '#f5b301', '#30d158', '#14b8a6', '#64748b'];
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  let st = {};
+
+  const colors = $('#colors');
+  for (const c of COLORS) {
+    const b = document.createElement('button'); b.className = 'dot'; b.style.background = c; b.dataset.c = c; b.title = c;
+    b.onclick = () => set('tint', c);
+    colors.insertBefore(b, $('#custom'));
+  }
+  $('#custom').oninput = e => set('tint', e.target.value);
+
+  function render(s) {
+    st = s;
+    document.documentElement.style.setProperty('--tint', s.tint);
+    $$('#styles .sw').forEach(b => b.classList.toggle('on', b.dataset.v === s.style));
+    $('#tintRow').classList.toggle('off', s.style !== 'tint');
+    $$('.dot').forEach(b => b.classList.toggle('on', b.dataset.c.toLowerCase() === s.tint.toLowerCase()));
+    $('#custom').value = s.tint;
+    $$('.seg').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', s[g.dataset.k] === b.dataset.v)));
+    $('#size').value = s.size; $('#sizeVal').textContent = s.size + ' px';
+    $$('.sw-toggle').forEach(t => t.classList.toggle('on', !!s[t.dataset.k]));
+    $('#dotInfo').textContent = s.dot ? `Shows ${s.dot.name}` : "Shows your Dot once you've opened it";
+    $('#dotLink').textContent = s.dot ? `${s.dot.name} opens when you click the bubble` : 'Not linked yet: open your Dot in the panel once';
+    $('#forget').style.display = s.dot ? '' : 'none';
+    // live preview
+    $('#pv').contentWindow?.postMessage({ look: { ...s, hasPet: !!s.dot } }, '*');
+  }
+  async function set(k, v) { render(await host.set(k, v)); }
+
+  $$('#styles .sw').forEach(b => b.onclick = () => set('style', b.dataset.v));
+  $$('.seg button').forEach(b => b.onclick = () => set(b.parentElement.dataset.k, b.dataset.v));
+  $$('.sw-toggle').forEach(t => t.onclick = () => set(t.dataset.k, !st[t.dataset.k]));
+  $('#size').oninput = e => { $('#sizeVal').textContent = e.target.value + ' px'; };
+  $('#size').onchange = e => set('size', e.target.value);
+  $('#forget').onclick = () => set('forgetDot', true);
+  $('#close').onclick = () => host.close();
+  addEventListener('keydown', e => { if (e.key === 'Escape') host.close(); });
+  $('#pv').onload = () => render(st);
+  host.get().then(render);
+</script>
+</body></html>

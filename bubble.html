@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChatBubble</title>
+<style>
+  :root { --spring: cubic-bezier(.34, 1.56, .44, 1); --d: 72px; --r: 22.5%; --tint: #5b8cff; --band: 10%; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; overflow: hidden; height: 100%; user-select: none; }
+  body[data-shape=circle] { --r: 50%; }
+
+  #wrap { position: absolute; left: 50%; top: 50%; width: var(--d); height: var(--d); margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+          animation: float 4.5s ease-in-out infinite; }
+  @keyframes float { 50% { transform: translateY(-2px); } }
+
+  /* Liquid-glass tile (after the PhotoshopCAFE recipe): a body, a brighter refraction
+     band around the edge, a double gloss stroke, and a light fringe along the bottom.
+     The look setting decides what the body and band are made of. */
+  #b {
+    position: absolute; inset: 0; border-radius: var(--r); cursor: pointer; overflow: hidden;
+    box-shadow: 0 10px 24px -6px var(--shadow, rgba(0,0,0,.45)), 0 3px 8px rgba(0, 0, 0, .25);
+    transition: transform .5s var(--spring), border-radius .4s var(--spring);
+  }
+  #edge { position: absolute; inset: 0; }
+  #inner { position: absolute; inset: calc(var(--d) * .1); border-radius: var(--ri, calc(var(--d) * .225 - var(--d) * .1)); overflow: hidden;
+           box-shadow: 0 0 6px 2px rgba(255,255,255,.22); transition: border-radius .4s var(--spring); }
+  body[data-shape=circle] #inner { --ri: 50%; }
+  .swirl { position: absolute; inset: -45%; border-radius: 50%; display: none; animation: swirl 9s linear infinite; }
+  @keyframes swirl { to { transform: rotate(360deg); } }
+
+  /* --- clear glass: smoked, see-through, bright rim --- */
+  body[data-style=glass] #edge  { background: linear-gradient(155deg, rgba(255,255,255,.42), rgba(255,255,255,.10) 42%, rgba(255,255,255,.06) 60%, rgba(255,255,255,.30)), rgba(28, 32, 44, .30); }
+  body[data-style=glass] #inner { background: radial-gradient(120% 100% at 30% 10%, rgba(255,255,255,.20), rgba(255,255,255,.03) 60%), rgba(20, 23, 32, .42); }
+
+  /* --- frosted: milky white glass --- */
+  body[data-style=frost] { --glyph: #26324a; }
+  body[data-style=frost] #edge  { background: linear-gradient(155deg, rgba(255,255,255,.95), rgba(235,240,250,.65) 45%, rgba(255,255,255,.85)); }
+  body[data-style=frost] #inner { background: radial-gradient(120% 100% at 30% 10%, rgba(255,255,255,.85), rgba(226,232,244,.62) 65%); }
+
+  /* --- colour: one tint of your choice --- */
+  body[data-style=tint] { --shadow: color-mix(in srgb, var(--tint) 55%, transparent); }
+  body[data-style=tint] #edge  { background: linear-gradient(155deg, color-mix(in srgb, var(--tint) 45%, white), color-mix(in srgb, var(--tint) 80%, white) 45%, color-mix(in srgb, var(--tint) 55%, white)); }
+  body[data-style=tint] #inner { background: radial-gradient(120% 100% at 30% 10%, color-mix(in srgb, var(--tint) 70%, white), var(--tint) 70%); }
+
+  /* --- rainbow: the turning iridescent core --- */
+  body[data-style=rainbow] { --shadow: rgba(70, 40, 160, .5); }
+  body[data-style=rainbow] .swirl { display: block; }
+  #edge .swirl { background: conic-gradient(from 180deg, #22d3ee, #6366f1, #a855f7, #ec4899, #f59e0b, #10b981, #22d3ee);
+                 filter: blur(3px) saturate(1.5) brightness(1.2); animation-direction: reverse; }
+  #inner .swirl { background: conic-gradient(from 0deg, #22d3ee, #6366f1, #a855f7, #ec4899, #f59e0b, #10b981, #22d3ee); filter: blur(8px) saturate(1.2); }
+  body.pet[data-style=rainbow] #inner .swirl { filter: blur(10px) saturate(.9) brightness(.85); }
+
+  #lens { position: absolute; inset: 0; border-radius: var(--r);
+    background: radial-gradient(75% 40% at 50% 104%, rgba(255,255,255,.40), transparent 70%); }
+  #gloss { position: absolute; inset: 0; border-radius: var(--r); pointer-events: none;
+    box-shadow:
+      inset 0 1.5px 0.5px rgba(255,255,255,.95),
+      inset 0 -1.5px 1px rgba(255,255,255,.5),
+      inset 0 0 0 1.5px rgba(255,255,255,.45),
+      inset 0 0 0 calc(var(--d) * .085) rgba(255,255,255,0),
+      inset 0 0 0 calc(var(--d) * .1) rgba(255,255,255,.14); }
+  #fringe { position: absolute; inset: 0; border-radius: var(--r); pointer-events: none; mix-blend-mode: screen; opacity: .35;
+    background: linear-gradient(90deg, #ff6b8b, #ff7ae0, #9b87ff, #6fd8ff);
+    -webkit-mask: linear-gradient(180deg, transparent 80%, #000 100%); }
+  body[data-style=rainbow] #fringe { opacity: .7; }
+  body[data-style=frost] #fringe { opacity: .2; }
+  #shine { position: absolute; left: 10%; right: 10%; top: 3%; height: 38%; border-radius: 40% 40% 50% 50% / 60% 60% 40% 40%;
+           background: linear-gradient(180deg, rgba(255,255,255,.62), rgba(255,255,255,0)); pointer-events: none; }
+  body.pet #shine { opacity: .5; }
+
+  #glow { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s;
+          background: radial-gradient(60% 45% at 50% 92%, rgba(255,255,255,.5), transparent 75%); }
+  body.open #glow { opacity: 1; }
+  body.voice .swirl { animation-duration: 3s; }
+  body.voice[data-style=rainbow] #inner .swirl, body.voice[data-style=rainbow] #edge .swirl { background: conic-gradient(from 0deg, #34d399, #10b981, #22d3ee, #059669, #34d399); }
+
+  #chat { position: absolute; inset: 0; margin: auto; width: 42%; height: 42%; color: var(--glyph, #fff);
+          filter: drop-shadow(0 1.5px 2.5px rgba(0, 0, 0, .35)); }
+  body.pet #chat { display: none; }
+
+  /* your Dot: a sprite sheet, 8 columns x 11 rows */
+  #pet { position: absolute; left: 50%; top: 52%; width: 70%; height: 75%; transform: translate(-50%, -50%); display: none;
+         background-size: 800% 1100%; background-repeat: no-repeat; filter: drop-shadow(0 2px 2px rgba(60, 20, 0, .35)); }
+  body.pet #pet { display: block; }
+
+  #ring { position: absolute; inset: 0; border-radius: var(--r); pointer-events: none; opacity: 0; }
+  body.voice #ring { opacity: 1; animation: ring 1.6s ease-out infinite; }
+  @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.65) } 100% { box-shadow: 0 0 0 12px rgba(52,211,153,0) } }
+  #call { position: absolute; right: -3px; top: -3px; width: 20px; height: 20px; border-radius: 50%; display: none;
+          background: #22c55e; box-shadow: 0 0 0 2px rgba(255,255,255,.9), 0 2px 6px rgba(0,0,0,.3); }
+  #call svg { position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; }
+  body.voice #call { display: block; }
+
+  /* bubbly motion */
+  #b.wobble { animation: jelly .7s var(--spring); }
+  @keyframes jelly {
+    0% { transform: scale(1, 1); } 25% { transform: scale(1.1, .92); } 45% { transform: scale(.94, 1.07); }
+    65% { transform: scale(1.04, .97); } 85% { transform: scale(.99, 1.01); } 100% { transform: scale(1.06); }
+  }
+  #b.hover { transform: scale(1.06); }
+  #b.press { transform: scale(.9, .86) !important; transition-duration: .12s; animation: none; }
+  #b.drop  { animation: splat .55s var(--spring); }
+  @keyframes splat { 0% { transform: scale(1.12, .86); } 40% { transform: scale(.95, 1.06); } 100% { transform: scale(1); } }
+</style></head>
+<body data-style="glass" data-shape="squircle">
+  <div id="wrap">
+    <div id="ring"></div>
+    <div id="b">
+      <div id="edge"><div class="swirl"></div></div>
+      <div id="inner"><div class="swirl"></div></div>
+      <div id="lens"></div>
+      <div id="glow"></div>
+      <div id="fringe"></div>
+      <div id="shine"></div>
+      <div id="pet"></div>
+      <svg id="chat" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3c5 0 9 3.4 9 7.6 0 4.2-4 7.6-9 7.6-.9 0-1.8-.1-2.6-.3L5.2 20c-.5.3-1.1-.2-.9-.7l1-3A7.2 7.2 0 0 1 3 10.6C3 6.4 7 3 12 3z"/></svg>
+      <div id="gloss"></div>
+    </div>
+    <div id="call"><svg viewBox="0 0 24 24" fill="#fff"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg></div>
+  </div>
+<script>
+  // In the settings preview there is no app to talk to.
+  const PREVIEW = location.search.includes('preview');
+  const app = PREVIEW ? { interactive() {}, dragStart() {}, dragMove() {}, dragEnd() {}, click() {}, dblclick() {}, menu() {}, onState() {}, onPet() {}, onLook() {} } : window.host;
+
+  // ---- Dot sprite animation (frame timings taken from ChatGPT's own idle loop) ----
+  const COLS = 8, ROWS = 11;
+  const ANIMS = {
+    idle:  { row: 0, frames: [[0, 1690], [1, 670], [2, 670], [3, 850], [4, 850], [5, 1930]], loop: true },
+    wave:  { row: 3, frames: [[0, 140], [1, 160], [2, 160], [1, 160], [2, 160], [3, 220]] },
+    hop:   { row: 4, frames: [[0, 90], [1, 110], [2, 220], [3, 110], [4, 160]] },
+    talk:  { row: 6, frames: [[0, 260], [1, 260], [2, 260], [3, 260], [4, 260], [5, 260]], loop: true },
+    read:  { row: 8, frames: [[0, 700], [1, 500], [2, 700], [3, 500], [4, 700], [5, 900]], loop: true },
+  };
+  const pet = document.getElementById('pet');
+  let base = 'idle', cur = null, fi = 0, ft = null, petSrc = null, look = { icon: 'dot', hasPet: false };
+  const frame = (row, col) => { pet.style.backgroundPosition = `${col * 100 / (COLS - 1)}% ${row * 100 / (ROWS - 1)}%`; };
+  function play(name) { clearTimeout(ft); cur = ANIMS[name]; fi = 0; step(); }
+  function step() {
+    const [col, ms] = cur.frames[fi];
+    frame(cur.row, col);
+    ft = setTimeout(() => {
+      fi++;
+      if (fi >= cur.frames.length) { if (cur.loop) fi = 0; else return play(base); }
+      step();
+    }, ms);
+  }
+  function setBase(name) { if (base === name) return; base = name; play(name); }
+  const showPet = () => document.body.classList.toggle('pet', !!petSrc && look.icon === 'dot' && look.hasPet !== false);
+
+  // ---- look (from settings) ----
+  window.applyLook = l => {
+    look = { ...look, ...l };
+    const s = document.body.style;
+    if (l.size) s.setProperty('--d', l.size + 'px');
+    if (l.tint) s.setProperty('--tint', l.tint);
+    if (l.style) document.body.dataset.style = l.style;
+    if (l.shape) document.body.dataset.shape = l.shape;
+    if (l.petUrl && !petSrc) setPet({ src: l.petUrl });
+    showPet();
+  };
+  function setPet(p) {
+    petSrc = p.src;
+    pet.style.backgroundImage = `url("${p.src}")`;
+    if (p.name) document.title = p.name;
+    showPet();
+    play('wave');
+  }
+  app.onPet(setPet);
+  app.onLook(applyLook);
+  if (PREVIEW) addEventListener('message', e => { if (e.data && e.data.look) applyLook(e.data.look); });
+
+  // ---- interaction ----
+  const b = document.getElementById('b');
+  const fx = cls => { b.classList.remove(cls); void b.offsetWidth; b.classList.add(cls); };
+  b.addEventListener('animationend', e => { if (e.target === b) b.classList.remove('wobble', 'drop'); });
+
+  b.addEventListener('pointerenter', () => { app.interactive(true); b.classList.add('hover'); fx('wobble'); if (base === 'idle') play('wave'); });
+  b.addEventListener('pointerleave', () => { if (!down) { app.interactive(false); b.classList.remove('hover'); } });
+
+  let down = null, moved = false, clickTimer = null;
+  b.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    down = { x: e.screenX, y: e.screenY }; moved = false;
+    b.setPointerCapture(e.pointerId);
+    b.classList.add('press');
+    app.dragStart();
+  });
+  b.addEventListener('pointermove', e => {
+    if (!down) return;
+    if (!moved && Math.hypot(e.screenX - down.x, e.screenY - down.y) < 4) return;
+    moved = true; app.dragMove();
+  });
+  b.addEventListener('pointerup', () => {
+    if (!down) return;
+    down = null; b.classList.remove('press'); app.dragEnd();
+    if (moved) { fx('drop'); play('hop'); return; }
+    fx('wobble'); play('hop');
+    // single click toggles the panel; double click starts or ends a call
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; app.dblclick(); }
+    else clickTimer = setTimeout(() => { clickTimer = null; app.click(); }, 230);
+  });
+  b.addEventListener('contextmenu', e => { e.preventDefault(); app.menu(); });
+
+  app.onState(s => {
+    document.body.classList.remove('idle', 'open', 'voice');
+    document.body.classList.add(s);
+    setBase(s === 'voice' ? 'talk' : s === 'open' ? 'read' : 'idle');
+  });
+  play('idle');
+</script>
+</body></html>

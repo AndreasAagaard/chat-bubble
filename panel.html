@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ChatGPT</title>
+<style>
+  :root { --spring: cubic-bezier(.32, 1.45, .45, 1); --ease: cubic-bezier(.25, .8, .3, 1); --m: 18px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: transparent; overflow: hidden; }
+
+  /* The capsule: rounded smoked glass that ChatGPT sits inside. */
+  #cap {
+    position: absolute; inset: var(--m); border-radius: 34px;
+    background:
+      radial-gradient(120% 60% at 20% 0%, rgba(255,255,255,.10), transparent 60%),
+      radial-gradient(90% 50% at 80% 100%, rgba(255,255,255,.05), transparent 70%),
+      linear-gradient(165deg, rgba(46, 48, 58, .90), rgba(20, 21, 27, .94));
+    box-shadow:
+      inset 0 1.5px 0 rgba(255,255,255,.38),
+      inset 0 0 0 1px rgba(255,255,255,.10),
+      inset 0 -1px 0 rgba(255,255,255,.10),
+      0 22px 44px -12px rgba(0,0,0,.6),
+      0 6px 14px rgba(0,0,0,.28);
+    transform-origin: var(--ox, 100%) var(--oy, 100%);
+    transform: scale(.12); opacity: 0;
+    transition: transform .5s var(--spring), opacity .16s var(--ease), border-radius .5s var(--spring);
+  }
+  /* glossy streak across the top edge */
+  #cap::before {
+    content: ''; position: absolute; left: 24px; right: 24px; top: 2px; height: 22px; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,0));
+    pointer-events: none;
+  }
+  body.open #cap { transform: none; opacity: 1; }
+  body:not(.open) #cap { border-radius: 50%; transition: transform .26s cubic-bezier(.5, 0, .75, 0), opacity .2s .06s, border-radius .26s; }
+</style></head>
+<body>
+  <div id="cap"></div>
+<script>
+  const cap = document.getElementById('cap');
+  host.onAnim(({ open, ox, oy }) => {
+    if (ox != null) { cap.style.setProperty('--ox', ox + 'px'); cap.style.setProperty('--oy', oy + 'px'); }
+    document.body.classList.toggle('open', open);
+  });
+</script>
+</body></html>
