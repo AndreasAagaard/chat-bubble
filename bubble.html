@@ -79,6 +79,17 @@
   #pet { position: absolute; left: 50%; top: 52%; width: 70%; height: 75%; transform: translate(-50%, -50%); display: none;
          background-size: 800% 1100%; background-repeat: no-repeat; filter: drop-shadow(0 2px 2px rgba(60, 20, 0, .35)); }
   body.pet #pet { display: block; }
+  /* or a single still picture of your Dot: no frames, so it bobs, waves and hops as a whole */
+  body.still #pet { background-size: contain; background-position: center !important; animation: still-idle 3.2s ease-in-out infinite; }
+  body.still #pet.wave { animation: still-wave .9s ease-in-out; }
+  body.still #pet.hop  { animation: still-hop .6s cubic-bezier(.3, 1.4, .5, 1); }
+  body.still #pet.talk { animation: still-talk .52s ease-in-out infinite; }
+  body.still #pet.read { animation: still-read 2.4s ease-in-out infinite; }
+  @keyframes still-idle { 50% { transform: translate(-50%, -53%) scale(1.02, .98); } }
+  @keyframes still-wave { 25% { transform: translate(-50%, -50%) rotate(-9deg); } 75% { transform: translate(-50%, -50%) rotate(9deg); } }
+  @keyframes still-hop  { 40% { transform: translate(-50%, -68%) scale(.95, 1.06); } 70% { transform: translate(-50%, -48%) scale(1.06, .94); } }
+  @keyframes still-talk { 50% { transform: translate(-50%, -50%) scale(1.05, .95); } }
+  @keyframes still-read { 50% { transform: translate(-50%, -50%) rotate(-4deg); } }
 
   #ring { position: absolute; inset: 0; border-radius: var(--r); pointer-events: none; opacity: 0; }
   body.voice #ring { opacity: 1; animation: ring 1.6s ease-out infinite; }
@@ -140,7 +151,14 @@
   const pet = document.getElementById('pet');
   let base = 'idle', cur = null, fi = 0, ft = null, petSrc = null, look = { icon: 'dot', hasPet: false };
   const frame = (row, col) => { pet.style.backgroundPosition = `${col * 100 / (COLS - 1)}% ${row * 100 / (ROWS - 1)}%`; };
-  function play(name) { clearTimeout(ft); cur = ANIMS[name]; fi = 0; step(); }
+  let still = false;
+  function play(name) {
+    clearTimeout(ft); cur = ANIMS[name]; fi = 0;
+    if (!still) return step();
+    pet.classList.remove('wave', 'hop', 'talk', 'read'); void pet.offsetWidth;
+    if (name !== 'idle') pet.classList.add(name);
+    if (!cur.loop) ft = setTimeout(() => play(base), name === 'wave' ? 900 : 600);
+  }
   function step() {
     const [col, ms] = cur.frames[fi];
     frame(cur.row, col);
@@ -161,10 +179,13 @@
     if (l.tint) s.setProperty('--tint', l.tint);
     if (l.style) document.body.dataset.style = l.style;
     if (l.shape) document.body.dataset.shape = l.shape;
-    if (l.petUrl && !petSrc) setPet({ src: l.petUrl });
+    if (l.petUrl && !petSrc) setPet({ src: l.petUrl, still: l.petStill });
+    else if ('petStill' in l) setStill(l.petStill);
     showPet();
   };
+  function setStill(on) { still = !!on; document.body.classList.toggle('still', still); }
   function setPet(p) {
+    setStill(p.still);
     petSrc = p.src;
     pet.style.backgroundImage = `url("${p.src}")`;
     if (p.name) document.title = p.name;

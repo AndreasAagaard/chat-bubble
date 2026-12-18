@@ -16,6 +16,7 @@ const {
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 
@@ -193,26 +194,90 @@ function createPanel() {
 const homeUrl = () => settings.dotUrl || CHATGPT;
 const petFile = () => path.join(app.getPath('userData'), 'pet.webp');
 
+// The character you picked for your Dot sits next to its name at the top of the chat.
+// ChatGPT draws it live, but also keeps a finished 512px picture of it there, which
+// only exists while the chat is on screen. Older pages had an animated sprite sheet.
+const JS_DOT_PICTURE = `(async () => {
+  const el = document.querySelector('[data-codex-pet-id]');
+  if (el) return { kind: 'sprite', id: el.dataset.codexPetId, name: document.title,
+    src: new URL(getComputedStyle(el).backgroundImage.slice(5, -2), location.href).href };
+  const box = document.querySelector('[data-orbit-profile-trigger]')?.parentElement?.querySelector('[role=presentation]')
+    || document.querySelector('.reply-chain-dot');
+  const img = box && [...box.querySelectorAll('img')].find(i => i.complete && i.naturalWidth > 0);
+  if (!img) return null;
+  let data = img.src;
+  if (!data.startsWith('data:')) {
+    try {
+      const blob = await (await fetch(img.src)).blob();
+      data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+    } catch { return null; }
+  }
+  return { kind: 'still', data, name: document.title };
+})()`;
+
+// Trims the empty space around a still picture so the Dot fills the bubble.
+function trimPicture(dataUrl) {
+  const img = nativeImage.createFromDataURL(dataUrl);
+  const { width: w, height: h } = img.getSize();
+  if (!w || !h) return null;
+  const px = img.toBitmap();                     // 4 bytes a pixel, alpha last
+  let l = w, t = h, r = -1, b = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (px[(y * w + x) * 4 + 3] > 24) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
+  }
+  if (r < 0) return null;
+  const side = Math.min(w, h, Math.round(Math.max(r - l + 1, b - t + 1) * 1.08));
+  const x = Math.max(0, Math.min(w - side, Math.round((l + r + 1 - side) / 2)));
+  const y = Math.max(0, Math.min(h - side, Math.round((t + b + 1 - side) / 2)));
+  return img.crop({ x, y, width: side, height: side }).toPNG();
+}
+
+let checkingDot = false;
 async function checkDot() {
-  const wc = view.webContents, url = wc.getURL();
+  if (checkingDot || !view) return;
+  checkingDot = true;
+  try { await findDot(); } catch (e) { log('dot', e.message); } finally { checkingDot = false; }
+}
+
+async function findDot() {
+  const url = view.webContents.getURL();
   if (/^https:\/\/chatgpt\.com\/dots\/[^/?#]+/.test(url) && settings.dotUrl !== url) { settings.dotUrl = url; save(); }
   for (let i = 0; i < 10; i++) {
-    const pet = await run(`(() => { const el = document.querySelector('[data-codex-pet-id]'); if (!el) return null;
-      return { id: el.dataset.codexPetId, src: new URL(getComputedStyle(el).backgroundImage.slice(5, -2), location.href).href, name: document.title }; })()`);
-    if (pet) {
-      if (pet.src !== settings.petSrc || !fs.existsSync(petFile())) {
-        const res = await session.fromPartition('persist:chatgpt').fetch(pet.src).catch(() => null);
-        if (!res || !res.ok) return;
-        fs.writeFileSync(petFile(), Buffer.from(await res.arrayBuffer()));
-        Object.assign(settings, { petSrc: pet.src, petId: pet.id, petName: pet.name }); save();
-        log('pet saved', pet.id, pet.name);
-      }
-      sendPet();
-      return;
-    }
+    const pet = await run(JS_DOT_PICTURE);
+    // The page's title turns from "ChatGPT" into your Dot's name a moment after it loads.
+    if (pet && pet.name === 'ChatGPT' && i < 9) { await sleep(800); continue; }
+    if (pet) return savePet(pet);
     await sleep(800);
   }
 }
+
+async function savePet(pet) {
+  let key, bytes, mime;
+  if (pet.kind === 'sprite') {
+    key = pet.src;
+  } else {
+    key = 'sha1:' + crypto.createHash('sha1').update(pet.data).digest('hex');
+  }
+  if (key !== settings.petSrc || !fs.existsSync(petFile())) {
+    if (pet.kind === 'sprite') {
+      const res = await session.fromPartition('persist:chatgpt').fetch(pet.src).catch(() => null);
+      if (!res || !res.ok) return;
+      const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+      mime = /^image\//.test(type) ? type : 'image/webp';
+      bytes = Buffer.from(await res.arrayBuffer());
+    } else {
+      bytes = trimPicture(pet.data);
+      mime = 'image/png';
+      if (!bytes) return;
+    }
+    fs.writeFileSync(petFile(), bytes);
+    Object.assign(settings, { petSrc: key, petId: pet.id || null, petName: pet.name, petStill: pet.kind === 'still', petMime: mime });
+    save();
+    log('pet saved', pet.kind, pet.name);
+  } else if (pet.name !== 'ChatGPT' && pet.name !== settings.petName) { settings.petName = pet.name; save(); }
+  sendPet();
+}
+
 // ------------------------------------------------------ Dot message alerts
 // While the chat is closed, new messages from your Dot (e.g. a mail summary it
 // posts on a schedule) raise a Windows notification and a badge on the bubble.
@@ -292,7 +357,8 @@ function ensureShortcut() {
 
 function sendPet() {
   if (!bubble || bubble.isDestroyed() || !fs.existsSync(petFile())) return;
-  bubble.webContents.send('pet', { src: 'data:image/webp;base64,' + fs.readFileSync(petFile()).toString('base64'), name: settings.petName });
+  bubble.webContents.send('pet', { src: `data:${settings.petMime || 'image/webp'};base64,` + fs.readFileSync(petFile()).toString('base64'),
+    name: settings.petName, still: !!settings.petStill });
 }
 
 // ------------------------------------------------------------ settings window
@@ -300,7 +366,7 @@ const LOOK_KEYS = ['style', 'tint', 'icon', 'shape', 'size'];
 function sendLook() {
   if (!bubble || bubble.isDestroyed()) return;
   const look = Object.fromEntries(LOOK_KEYS.map(k => [k, settings[k]]));
-  bubble.webContents.send('look', { ...look, hasPet: fs.existsSync(petFile()) });
+  bubble.webContents.send('look', { ...look, hasPet: fs.existsSync(petFile()), petStill: !!settings.petStill });
 }
 
 // Resizes the bubble window around its centre (for the size setting).
@@ -320,6 +386,7 @@ function settingsState() {
     bubbleVisible: bubble.isVisible(),
     dot: settings.petName ? { name: settings.petName, linked: !!settings.dotUrl } : null,
     petUrl: fs.existsSync(petFile()) ? pathToFileURL(petFile()).href : null,
+    petStill: !!settings.petStill,
   };
 }
 
@@ -338,7 +405,7 @@ function setSetting(key, value) {
     case 'autostart': setAutostart(!!value); break;
     case 'bubbleVisible': value ? bubble.showInactive() : bubble.hide(); break;
     case 'forgetDot':
-      delete settings.dotUrl; delete settings.petSrc; delete settings.petId; delete settings.petName; delete settings.seenIds;
+      delete settings.dotUrl; delete settings.petSrc; delete settings.petId; delete settings.petName; delete settings.petStill; delete settings.petMime; delete settings.seenIds;
       try { fs.unlinkSync(petFile()); } catch {}
       break;
     default: return settingsState();
@@ -391,7 +458,7 @@ function trackHover() {
   clearInterval(hoverTimer);
   let last = null;
   hoverTimer = setInterval(() => {
-    if (!panelOpen) return;
+    if (!panelOpen || !panel || panel.isDestroyed()) return;
     const p = screen.getCursorScreenPoint(), wb = panel.getBounds();
     const x = p.x - wb.x - M, y = p.y - wb.y - M, w = settings.panelW, h = settings.panelH;
     // inside the rounded rectangle?
@@ -411,6 +478,7 @@ function showPanel() {
   panel.setIgnoreMouseEvents(false);
   panel.show();
   panel.focus();
+  if (!wasOpen) setTimeout(checkDot, 1200);   // your Dot's picture is only on the page while it's shown
   if (wasOpen) { view.setVisible(true); view.webContents.focus(); sendState(); return; }
   panel.webContents.send('anim', { open: true, ...o });
   // ChatGPT is a native view and can't be animated: it appears once the capsule has grown.
