@@ -232,9 +232,14 @@ async function checkMessages() {
   if (!Array.isArray(msgs) || !msgs.length) return;
   const known = new Set(settings.seenIds || []);
   const firstRun = !settings.seenIds;
-  const fresh = msgs.filter(m => !known.has(m.id));
+  // Only messages below the newest one we've already seen are new. Older messages
+  // the page loads in while scrolling are history, not news.
+  let lastKnown = -1;
+  msgs.forEach((m, i) => { if (known.has(m.id)) lastKnown = i; });
+  let fresh = msgs.slice(lastKnown + 1).filter(m => !known.has(m.id));
+  if (lastKnown === -1) fresh = fresh.slice(-1);         // nothing recognised: at most the latest
   if (fresh.length) lastChange = Date.now();
-  settings.seenIds = msgs.map(m => m.id);
+  settings.seenIds = [...new Set([...(settings.seenIds || []), ...msgs.map(m => m.id)])].slice(-500);
   save();
   if (firstRun) return;                                  // don't alert for history
   const fromDot = fresh.filter(m => m.fromDot && m.text);
