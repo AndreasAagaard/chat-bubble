@@ -12,7 +12,7 @@
 
 const {
   app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, globalShortcut,
-  screen, session, shell, nativeImage, clipboard, nativeTheme,
+  screen, session, shell, nativeImage, clipboard, nativeTheme, Notification,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -35,7 +35,7 @@ const AUTH_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(chatgpt\.com|openai\.com|google\.
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 // look: style = glass | frost | tint | rainbow; icon = dot | chat; shape = squircle | circle
 let settings = { glass: true, panelW: 460, panelH: 760, firstRun: true,
-  style: 'glass', tint: '#5b8cff', icon: 'dot', shape: 'squircle', size: 72 };
+  style: 'glass', tint: '#5b8cff', icon: 'dot', shape: 'squircle', size: 72, notify: true };
 try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, 'utf8'))); } catch {}
 const save = () => { try { fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2)); } catch {} };
 
@@ -74,7 +74,7 @@ function createBubble() {
   bubble.setIgnoreMouseEvents(true, { forward: true });   // only the circle itself takes clicks
   debug('bubble', bubble.webContents);
   bubble.loadFile(path.join(__dirname, 'bubble.html'));
-  bubble.webContents.on('did-finish-load', () => { sendLook(); sendPet(); sendState(); });
+  bubble.webContents.on('did-finish-load', () => { sendLook(); sendPet(); sendState(); sendBadge(); });
   bubble.once('ready-to-show', () => bubble.showInactive());
 }
 
@@ -213,6 +213,78 @@ async function checkDot() {
     await sleep(800);
   }
 }
+// ------------------------------------------------------ Dot message alerts
+// While the chat is closed, new messages from your Dot (e.g. a mail summary it
+// posts on a schedule) raise a Windows notification and a badge on the bubble.
+const JS_DOT_MESSAGES = `(() => {
+  if (!location.pathname.startsWith('/dots/')) return null;
+  const name = document.title.trim();
+  return [...document.querySelectorAll('article[data-message-id]')].slice(-20).map(a => {
+    const lines = a.innerText.trim().split('\\n').filter(Boolean);
+    return { id: a.dataset.messageId, fromDot: lines[0] === name, text: lines.slice(1).join(' ').slice(0, 400) };
+  });
+})()`;
+let unread = 0, lastReload = Date.now(), lastChange = Date.now();
+
+async function checkMessages() {
+  if (!view || !settings.dotUrl || !settings.notify) return;
+  const msgs = await run(JS_DOT_MESSAGES);
+  if (!Array.isArray(msgs) || !msgs.length) return;
+  const known = new Set(settings.seenIds || []);
+  const firstRun = !settings.seenIds;
+  const fresh = msgs.filter(m => !known.has(m.id));
+  if (fresh.length) lastChange = Date.now();
+  settings.seenIds = msgs.map(m => m.id);
+  save();
+  if (firstRun) return;                                  // don't alert for history
+  const fromDot = fresh.filter(m => m.fromDot && m.text);
+  if (!fromDot.length || (panelOpen && panel.isFocused())) return;
+  unread += fromDot.length;
+  sendBadge();
+  log('new dot messages', fromDot.length);
+  const last = fromDot[fromDot.length - 1];
+  if (Notification.isSupported()) {
+    const n = new Notification({
+      title: settings.petName || 'Your Dot',
+      body: last.text.length > 240 ? last.text.slice(0, 237) + '...' : last.text,
+      silent: false,
+    });
+    n.on('click', showPanel);
+    n.show();
+  }
+}
+function markSeen() { if (unread) { unread = 0; sendBadge(); } }
+function sendBadge() {
+  if (bubble && !bubble.isDestroyed()) bubble.webContents.send('badge', unread);
+  if (tray) tray.setToolTip(unread ? `${settings.petName || 'ChatGPT'}: ${unread} new` : 'ChatGPT');
+}
+
+// The page normally updates live. As a safety net, while the chat is closed and
+// nothing has changed for a while, reload the Dot quietly so new messages show up.
+function startMessageWatch() {
+  setInterval(checkMessages, 20000);
+  setInterval(() => {
+    if (!settings.notify || panelOpen || voice || !settings.dotUrl) return;
+    if (Date.now() - lastChange > 4 * 60000 && Date.now() - lastReload > 4 * 60000) {
+      lastReload = Date.now();
+      view.webContents.loadURL(settings.dotUrl);
+    }
+  }, 30000);
+  view.webContents.on('did-finish-load', () => setTimeout(checkMessages, 4000));
+}
+
+// Windows only shows notifications for an app with a Start-menu shortcut that
+// carries its app ID, so keep one up to date.
+function ensureShortcut() {
+  try {
+    const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'ChatBubble.lnk');
+    shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', {
+      target: process.execPath, args: `"${app.getAppPath()}"`, cwd: app.getAppPath(),
+      description: 'ChatGPT bubble', appUserModelId: 'ChatBubble',
+    });
+  } catch (e) { log('shortcut', e.message); }
+}
+
 function sendPet() {
   if (!bubble || bubble.isDestroyed() || !fs.existsSync(petFile())) return;
   bubble.webContents.send('pet', { src: 'data:image/webp;base64,' + fs.readFileSync(petFile()).toString('base64'), name: settings.petName });
@@ -238,6 +310,7 @@ function settingsState() {
   return {
     ...Object.fromEntries(LOOK_KEYS.map(k => [k, settings[k]])),
     glass: settings.glass,
+    notify: settings.notify,
     autostart: app.getLoginItemSettings(loginArgs()).openAtLogin,
     bubbleVisible: bubble.isVisible(),
     dot: settings.petName ? { name: settings.petName, linked: !!settings.dotUrl } : null,
@@ -253,10 +326,14 @@ function setSetting(key, value) {
     case 'shape': if (['squircle', 'circle'].includes(value)) settings.shape = value; break;
     case 'size': { const n = Math.round(Number(value)); if (n >= 48 && n <= 112) { settings.size = n; resizeBubble(); } break; }
     case 'glass': settings.glass = !!value; applyGlass(); break;
+    case 'notify': settings.notify = !!value; break;
+    case 'testNotify':
+      if (Notification.isSupported()) new Notification({ title: settings.petName || 'Your Dot', body: 'This is how new messages will look.' }).show();
+      return settingsState();
     case 'autostart': setAutostart(!!value); break;
     case 'bubbleVisible': value ? bubble.showInactive() : bubble.hide(); break;
     case 'forgetDot':
-      delete settings.dotUrl; delete settings.petSrc; delete settings.petId; delete settings.petName;
+      delete settings.dotUrl; delete settings.petSrc; delete settings.petId; delete settings.petName; delete settings.seenIds;
       try { fs.unlinkSync(petFile()); } catch {}
       break;
     default: return settingsState();
@@ -325,6 +402,7 @@ function showPanel() {
   const o = placePanel();
   const wasOpen = panelOpen;
   panelOpen = true;
+  markSeen();
   panel.setIgnoreMouseEvents(false);
   panel.show();
   panel.focus();
@@ -430,7 +508,7 @@ function menuTemplate() {
     { label: bubble.isVisible() ? 'Hide bubble' : 'Show bubble', accelerator: 'Ctrl+Alt+H', click: toggleBubble },
     { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings(loginArgs()).openAtLogin, click: m => setAutostart(m.checked) },
     { label: 'Reload ChatGPT', click: () => view.webContents.reload() },
-    { label: 'SettingsÃ¢â‚¬Â¦', click: openSettings },
+    { label: 'Settings...', click: openSettings },
     { type: 'separator' },
     { label: 'Quit', click: () => { quitting = true; app.quit(); } },
   ];
@@ -463,6 +541,8 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = 'dark';
   createBubble();
   createPanel();
+  ensureShortcut();
+  startMessageWatch();
 
   tray = new Tray(trayIcon());
   tray.setToolTip('ChatGPT');

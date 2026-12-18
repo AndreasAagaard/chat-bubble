@@ -5,6 +5,7 @@ A floating liquid-glass bubble for Windows that keeps ChatGPT one click away.
 - **Your Dot on your desktop.** Open your [ChatGPT Dot](https://chatgpt.com/dots) once and the bubble shows its animated character. It idles, waves when you hover, hops when you click, reads while the chat is open and talks during a call.
 - **Looks built in.** ChatGPT opens in a rounded glass panel that grows out of the bubble. There is no title bar and no browser chrome.
 - **Call it.** Double-click the bubble, or press `Ctrl+Alt+V`, to start a voice call with your Dot. The call keeps going when you hide the panel.
+- **Never miss your Dot.** When your Dot writes while the chat is closed (for example a scheduled mail summary), you get a Windows notification and a red badge on the bubble. Click the notification to read it.
 - **Make it yours.** Choose clear glass, frosted, any colour or rainbow, a rounded square or a circle, and the size.
 
 ## Shortcuts

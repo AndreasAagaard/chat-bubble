@@ -126,6 +126,9 @@
       <h2>Chat panel</h2>
       <div class="row"><div class="label">Glass background<small>See-through panel behind ChatGPT</small></div>
         <button class="sw-toggle" data-k="glass"></button></div>
+      <div class="row"><div class="label">Notify me about new messages<small>When your Dot writes while the chat is closed</small></div>
+        <button class="btn" id="testNotify">Test</button>
+        <button class="sw-toggle" data-k="notify"></button></div>
       <div class="row"><div class="label">Your Dot<small id="dotLink" class="muted">Not linked yet: open your Dot in the panel once</small></div>
         <button class="btn" id="forget">Forget</button></div>
     </section>
@@ -185,6 +188,7 @@
   $('#size').oninput = e => { $('#sizeVal').textContent = e.target.value + ' px'; };
   $('#size').onchange = e => set('size', e.target.value);
   $('#forget').onclick = () => set('forgetDot', true);
+  $('#testNotify').onclick = () => set('testNotify', true);
   $('#close').onclick = () => host.close();
   addEventListener('keydown', e => { if (e.key === 'Escape') host.close(); });
   $('#pv').onload = () => render(st);
