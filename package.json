@@ -1,18 +1,37 @@
 {
   "name": "chat-bubble",
+  "productName": "ChatBubble",
   "version": "1.0.0",
   "private": true,
   "description": "Floating liquid-glass ChatGPT bubble for Windows, with your Dot and voice calls",
   "main": "main.cjs",
   "license": "MIT",
+  "author": "Andreas Aagaard",
   "repository": {
     "type": "git",
     "url": "https://github.com/AndreasAagaard/chat-bubble.git"
   },
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "ChatBubble",
+    "productName": "ChatBubble",
+    "files": ["main.cjs", "*preload.cjs", "*.html"],
+    "directories": { "output": "dist" },
+    "win": { "target": "nsis" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ChatBubble",
+      "runAfterFinish": true
+    }
   },
   "devDependencies": {
-    "electron": "^44.5.1"
+    "electron": "^44.5.1",
+    "electron-builder": "^26.18.0"
   }
 }

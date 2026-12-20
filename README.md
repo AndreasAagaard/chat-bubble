@@ -22,14 +22,16 @@ A floating liquid-glass bubble for Windows that keeps ChatGPT one click away.
 
 ## Install
 
-Needs Windows 10 or 11 and [Node.js](https://nodejs.org) 20 or newer.
+Needs Windows 10 or 11. To build the installer you also need [Node.js](https://nodejs.org) 20 or newer.
 
 ```powershell
 git clone https://github.com/AndreasAagaard/chat-bubble.git
 cd chat-bubble
 npm install
-npm start
+npm run dist
 ```
+
+Run `dist\ChatBubble Setup 1.0.0.exe`. It installs ChatBubble for your user only (no admin needed) and adds it to the Start menu. You can remove it from Windows Settings > Apps. To work on the code without installing, run `npm start` instead.
 
 The first time, sign in to ChatGPT in the panel and open your Dot once. The bubble remembers it.
 ChatBubble starts with Windows from then on. You can turn that off in Settings.
