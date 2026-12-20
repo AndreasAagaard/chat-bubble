@@ -12,7 +12,7 @@
 
 const {
   app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, globalShortcut,
-  screen, session, shell, nativeImage, clipboard, nativeTheme, Notification,
+  screen, session, shell, nativeImage, clipboard, nativeTheme, Notification, powerMonitor,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -280,7 +280,9 @@ function startMessageWatch() {
 
 // Windows only shows notifications for an app with a Start-menu shortcut that
 // carries its app ID, so keep one up to date.
+// The installer makes this shortcut for the installed app.
 function ensureShortcut() {
+  if (app.isPackaged) return;
   try {
     const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'ChatBubble.lnk');
     shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', {
@@ -521,7 +523,8 @@ function menuTemplate() {
 const popupMenu = () => Menu.buildFromTemplate(menuTemplate()).popup({ window: bubble });
 function toggleBubble() { bubble.isVisible() ? bubble.hide() : bubble.showInactive(); }
 
-const loginArgs = () => ({ path: process.execPath, args: [app.getAppPath()] });
+// The installed app is its own exe; the development copy is electron.exe plus this folder.
+const loginArgs = () => ({ path: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] });
 function setAutostart(on) { app.setLoginItemSettings({ ...loginArgs(), openAtLogin: on }); }
 
 // A small round tray icon, drawn here so no image file is needed.
@@ -564,6 +567,13 @@ app.whenReady().then(() => {
   for (const [k, fn] of Object.entries(keys)) if (!globalShortcut.register(k, fn)) console.warn(`${k} is taken by another app`);
 
   if (settings.firstRun) { settings.firstRun = false; save(); setAutostart(true); }
+  // Installed after running the development copy: take over its start-with-Windows entry.
+  // (getLoginItemSettings only lists entries for this exe, so read the registry itself.)
+  if (app.isPackaged) {
+    execFile('reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'ChatBubble'], { windowsHide: true }, (err, out) => {
+      if (!err && out && !out.toLowerCase().includes(process.execPath.toLowerCase())) { setAutostart(true); log('autostart moved to', process.execPath); }
+    });
+  }
 
   // bubble interaction from the page
   let dragStart = null;
@@ -572,7 +582,10 @@ app.whenReady().then(() => {
   ipcMain.on('drag-move', () => {
     if (!dragStart) return;
     const p = screen.getCursorScreenPoint();
-    bubble.setPosition(dragStart.x + p.x - dragStart.p.x, dragStart.y + p.y - dragStart.p.y);
+    // setBounds, not setPosition: at 200% scale setPosition can nudge the size each
+    // call, and the tile, centred in the window, then drifts away from the cursor.
+    const w = bubbleWin();
+    bubble.setBounds({ x: dragStart.x + p.x - dragStart.p.x, y: dragStart.y + p.y - dragStart.p.y, width: w, height: w });
     if (panelOpen) placePanel();
   });
   ipcMain.on('drag-end', () => {
@@ -583,5 +596,28 @@ app.whenReady().then(() => {
   ipcMain.on('dblclick', toggleVoice);
   ipcMain.on('menu', popupMenu);
   registerSettingsIpc();
-  screen.on('display-removed', () => { if (bubble.isVisible()) { const wa = screen.getPrimaryDisplay().workArea; bubble.setPosition(wa.x + wa.width - bubbleWin() - 24, wa.y + wa.height - bubbleWin() - 40); } });
+  screen.on('display-removed', () => { if (bubble.isVisible()) { const wa = screen.getPrimaryDisplay().workArea; const w = bubbleWin(); bubble.setBounds({ x: wa.x + wa.width - w - 24, y: wa.y + wa.height - w - 40, width: w, height: w }); } });
+
+  // Locking the screen, sleeping or changing displays can make Windows rescale the
+  // bubble window to another DPI and never give it its size back, which clips the
+  // tile. Put its size back whenever the displays settle.
+  let fixTimers = [];
+  const refit = () => {
+    fixTimers.forEach(clearTimeout);
+    fixTimers = [300, 2000].map(ms => setTimeout(() => {
+      if (!bubble || bubble.isDestroyed()) return;
+      const b = bubble.getBounds(), w = bubbleWin();
+      log('refit', JSON.stringify(b));
+      // set a different size first so the real one is applied even if Electron thinks it's unchanged
+      bubble.setBounds({ x: b.x, y: b.y, width: w + 1, height: w + 1 });
+      const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      bubble.setBounds({ x: Math.round(cx - w / 2), y: Math.round(cy - w / 2), width: w, height: w });
+      if (panelOpen) placePanel();
+    }, ms));
+  };
+  screen.on('display-metrics-changed', refit);
+  screen.on('display-added', refit);
+  screen.on('display-removed', refit);
+  powerMonitor.on('unlock-screen', refit);
+  powerMonitor.on('resume', refit);
 });
