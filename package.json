@@ -20,7 +20,7 @@
     "productName": "ChatBubble",
     "files": ["main.cjs", "*preload.cjs", "*.html"],
     "directories": { "output": "dist" },
-    "win": { "target": "nsis" },
+    "win": { "target": "nsis", "icon": "build/icon.png" },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
